@@ -1,0 +1,512 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum ClientType {
+  OWNER
+  TENANT
+  APPLICANT
+  FINANCIAL_RESPONSIBLE
+  OTHER
+}
+
+enum PropertyStatus {
+  AVAILABLE
+  RESERVED
+  RENTAL_PROCESS
+  RENTED
+  INACTIVE
+}
+
+enum PropertyType {
+  HOUSE
+  APARTMENT
+  COMMERCIAL
+  LAND
+  RURAL
+  OTHER
+}
+
+enum ContractStatus {
+  DRAFT
+  PENDING_SIGNATURE
+  ACTIVE
+  ENDED
+  CANCELED
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELED
+  RESCHEDULED
+}
+
+enum ProcessStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELED
+  ON_HOLD
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  NOT_APPLICABLE
+  BLOCKED
+}
+
+enum OccurrenceStatus {
+  OPEN
+  RESOLVED
+}
+
+enum FinancialType {
+  INCOME
+  EXPENSE
+}
+
+enum FinancialStatus {
+  PENDING
+  RECEIVED
+  PAID
+  OVERDUE
+  CANCELED
+}
+
+enum GuaranteeProvider {
+  LOFT
+  CREDPAGO
+  PORTO_SEGURO
+  TOKIO_MARINE
+  OTHER
+}
+
+enum InsuranceProvider {
+  YELUM
+  PORTO_SEGURO
+  OTHER
+}
+
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Role {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  description String?
+  users       User[]
+  permissions RolePermission[]
+  createdAt   DateTime     @default(now())
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id             String       @id @default(cuid())
+  name           String
+  email          String       @unique
+  passwordHash   String
+  position       String?
+  status         UserStatus   @default(ACTIVE)
+  departmentId   String?
+  roleId         String
+  department     Department?  @relation(fields: [departmentId], references: [id])
+  role           Role         @relation(fields: [roleId], references: [id])
+  lastAccessAt   DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  auditEntries   AuditLog[]
+  assignedTasks  ProcessTask[] @relation("TaskAssignee")
+  appointments   Appointment[] @relation("AppointmentAssignee")
+  occurrences    Occurrence[] @relation("OccurrenceAssignee")
+}
+
+model Client {
+  id          String     @id @default(cuid())
+  fullName    String
+  document    String?    @unique
+  email       String?
+  phone       String?
+  whatsapp    String?
+  birthDate   DateTime?
+  type        ClientType
+  address     String?
+  notes       String?
+  archivedAt  DateTime?
+  properties  PropertyOwner[]
+  tenantContracts Contract[] @relation("ContractTenant")
+  ownerContracts  Contract[] @relation("ContractOwner")
+  processes   RentalProcess[]
+  appointments Appointment[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([fullName])
+  @@index([type])
+}
+
+model Property {
+  id               String         @id @default(cuid())
+  code             String         @unique
+  type             PropertyType
+  status           PropertyStatus @default(AVAILABLE)
+  street           String
+  number           String?
+  complement       String?
+  neighborhood     String
+  city             String         @default("São José dos Pinhais")
+  state            String         @default("PR")
+  postalCode       String?
+  bedrooms         Int?
+  bathrooms        Int?
+  parkingSpaces    Int?
+  builtArea        Decimal?       @db.Decimal(12,2)
+  totalArea        Decimal?       @db.Decimal(12,2)
+  rentAmount       Decimal        @db.Decimal(12,2)
+  condominiumAmount Decimal?      @db.Decimal(12,2)
+  iptuAmount       Decimal?       @db.Decimal(12,2)
+  notes            String?
+  archivedAt       DateTime?
+  owners           PropertyOwner[]
+  contracts        Contract[]
+  processes        RentalProcess[]
+  appointments     Appointment[]
+  documents        Document[]
+  maintenances     Maintenance[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  @@index([status, neighborhood])
+  @@index([city, neighborhood])
+}
+
+model PropertyOwner {
+  propertyId String
+  clientId   String
+  property   Property @relation(fields: [propertyId], references: [id])
+  client     Client   @relation(fields: [clientId], references: [id])
+  isPrimary  Boolean  @default(false)
+  @@id([propertyId, clientId])
+}
+
+model Contract {
+  id              String         @id @default(cuid())
+  number          String         @unique
+  propertyId      String
+  ownerId         String
+  tenantId        String
+  status          ContractStatus @default(DRAFT)
+  startDate       DateTime?
+  endDate         DateTime?
+  rentAmount      Decimal        @db.Decimal(12,2)
+  dueDay          Int?
+  adjustmentIndex String?
+  notes           String?
+  property        Property       @relation(fields: [propertyId], references: [id])
+  owner           Client         @relation("ContractOwner", fields: [ownerId], references: [id])
+  tenant          Client         @relation("ContractTenant", fields: [tenantId], references: [id])
+  process         RentalProcess?
+  financialEntries FinancialEntry[]
+  guarantees      Guarantee[]
+  insurances      FireInsurance[]
+  documents       Document[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  @@index([status, endDate])
+}
+
+model Appointment {
+  id          String            @id @default(cuid())
+  propertyId  String
+  clientId    String
+  assigneeId  String
+  startsAt    DateTime
+  endsAt      DateTime
+  status      AppointmentStatus @default(SCHEDULED)
+  result      String?
+  notes       String?
+  property    Property @relation(fields: [propertyId], references: [id])
+  client      Client   @relation(fields: [clientId], references: [id])
+  assignee    User     @relation("AppointmentAssignee", fields: [assigneeId], references: [id])
+  process     RentalProcess?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([assigneeId, startsAt, endsAt])
+  @@index([propertyId, startsAt])
+}
+
+model RentalProcess {
+  id                 String        @id @default(cuid())
+  propertyId         String
+  tenantId           String
+  appointmentId      String?       @unique
+  contractId         String?       @unique
+  status             ProcessStatus @default(IN_PROGRESS)
+  visitCompletedAt  DateTime?
+  keysDeliveredAt   DateTime?
+  currentPhaseCode  String?
+  property           Property      @relation(fields: [propertyId], references: [id])
+  tenant             Client        @relation(fields: [tenantId], references: [id])
+  appointment        Appointment?  @relation(fields: [appointmentId], references: [id])
+  contract           Contract?     @relation(fields: [contractId], references: [id])
+  tasks              ProcessTask[]
+  occurrences        Occurrence[]
+  guarantees         Guarantee[]
+  insurances         FireInsurance[]
+  maintenances       Maintenance[]
+  events             ProcessEvent[]
+  documents          Document[]
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  @@index([status, currentPhaseCode])
+  @@index([visitCompletedAt, keysDeliveredAt])
+}
+
+model ProcessPhase {
+  id          String        @id @default(cuid())
+  code        String        @unique
+  title       String
+  description String?
+  groupName   String
+  order       Int
+  active      Boolean       @default(true)
+  tasks       ProcessTask[]
+  @@index([groupName, order])
+}
+
+model ProcessTask {
+  id             String     @id @default(cuid())
+  processId      String
+  phaseId        String
+  title          String
+  description    String?
+  departmentId   String?
+  assigneeId     String?
+  status         TaskStatus @default(PENDING)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  dueAt          DateTime?
+  notes          String?
+  version        Int        @default(1)
+  process        RentalProcess @relation(fields: [processId], references: [id])
+  phase          ProcessPhase  @relation(fields: [phaseId], references: [id])
+  assignee       User?         @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  history        TaskHistory[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([processId, phaseId, status])
+  @@index([assigneeId, status, dueAt])
+}
+
+model TaskHistory {
+  id          String   @id @default(cuid())
+  taskId      String
+  actorId     String
+  action      String
+  oldValue    Json?
+  newValue    Json?
+  createdAt   DateTime @default(now())
+  task        ProcessTask @relation(fields: [taskId], references: [id])
+  @@index([taskId, createdAt])
+}
+
+model Occurrence {
+  id          String            @id @default(cuid())
+  processId   String
+  title       String
+  reason      String
+  description String
+  departmentId String?
+  assigneeId  String?
+  status      OccurrenceStatus  @default(OPEN)
+  openedAt    DateTime          @default(now())
+  resolvedAt  DateTime?
+  process     RentalProcess     @relation(fields: [processId], references: [id])
+  assignee    User?             @relation("OccurrenceAssignee", fields: [assigneeId], references: [id])
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  @@index([processId, status])
+}
+
+model Guarantee {
+  id             String             @id @default(cuid())
+  processId      String?
+  contractId     String?
+  provider       GuaranteeProvider
+  modality       String
+  amount         Decimal?           @db.Decimal(12,2)
+  reference      String?
+  validFrom      DateTime?
+  validUntil     DateTime?
+  status         String
+  notes          String?
+  process        RentalProcess?     @relation(fields: [processId], references: [id])
+  contract       Contract?          @relation(fields: [contractId], references: [id])
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  @@index([provider, status])
+}
+
+model FireInsurance {
+  id          String            @id @default(cuid())
+  processId   String?
+  contractId  String?
+  provider    InsuranceProvider
+  amount      Decimal?          @db.Decimal(12,2)
+  policyNumber String?
+  validFrom   DateTime?
+  validUntil  DateTime?
+  notes       String?
+  process     RentalProcess?    @relation(fields: [processId], references: [id])
+  contract    Contract?         @relation(fields: [contractId], references: [id])
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  @@index([validUntil])
+}
+
+model Maintenance {
+  id          String   @id @default(cuid())
+  propertyId  String?
+  processId   String?
+  description String
+  assigneeId  String?
+  dueAt       DateTime?
+  status      String
+  notes       String?
+  property    Property? @relation(fields: [propertyId], references: [id])
+  process     RentalProcess? @relation(fields: [processId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model FinancialEntry {
+  id          String          @id @default(cuid())
+  description String
+  category    String
+  type        FinancialType
+  amount      Decimal         @db.Decimal(12,2)
+  competenceAt DateTime
+  dueAt       DateTime
+  paidAt      DateTime?
+  paymentMethod String?
+  status      FinancialStatus
+  contractId  String?
+  notes       String?
+  contract    Contract?       @relation(fields: [contractId], references: [id])
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  @@index([type, status, dueAt])
+  @@index([competenceAt])
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  fileName    String
+  storageKey  String   @unique
+  mimeType    String
+  sizeBytes   BigInt
+  propertyId  String?
+  contractId  String?
+  processId   String?
+  property    Property? @relation(fields: [propertyId], references: [id])
+  contract    Contract? @relation(fields: [contractId], references: [id])
+  process     RentalProcess? @relation(fields: [processId], references: [id])
+  uploadedAt  DateTime @default(now())
+  @@index([propertyId])
+  @@index([contractId])
+  @@index([processId])
+}
+
+model Holiday {
+  id          String   @id @default(cuid())
+  date        DateTime @unique
+  name        String
+  scope       String
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model ProcessEvent {
+  id          String   @id @default(cuid())
+  processId   String
+  actorId     String?
+  eventType   String
+  description String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  process     RentalProcess @relation(fields: [processId], references: [id])
+  @@index([processId, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String
+  entity      String
+  entityId    String
+  action      String
+  before      Json?
+  after       Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  actor       User @relation(fields: [actorId], references: [id])
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model IntegrationLog {
+  id          String   @id @default(cuid())
+  provider    String
+  direction   String
+  eventKey    String?
+  status      String
+  requestMeta Json?
+  responseMeta Json?
+  errorMessage String?
+  createdAt   DateTime @default(now())
+  @@unique([provider, eventKey])
+  @@index([provider, status, createdAt])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  message     String
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+  @@index([userId, readAt, createdAt])
+}
